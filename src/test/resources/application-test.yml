@@ -1,0 +1,39 @@
+topics:
+  input-topic: input-topic
+  output-topic: output-topic
+  cdc-store: cdc-store
+  deduplication-store: deduplication-store
+
+databus-metadata:
+  flow-name: topic-compact
+
+logs:
+  hash:
+    include:
+      - /hr
+      - /inventory
+      - /user
+  paths:
+    hash: /cdc/hash
+    status: /cdc/status
+    timestamp: /@timestamp
+
+processors:
+  deduplication:
+    emit-interval: 20m
+    punctuation-interval: 5m
+  expiration:
+    retention: 15d
+    punctuation-interval: 1h
+
+key-formatters:
+  - function: toLowerCase
+
+keep:
+  fields:
+    - /@timestamp
+    - /message
+    - /databus
+    - /hr
+    - /inventory/asset/name
+    - /inventory/asset/ip

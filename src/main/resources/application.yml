@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: kstream-compact
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    streams:
+      application-id: ${spring.application.name}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+topics:
+  input-topic: cdc.input
+  output-topic: cdc.output
+  cdc-store: cdc-store
+  deduplication-store: deduplication-store
+
+processors:
+  deduplication:
+    emit-interval: 5s
+    punctuation-interval: 1s
+  expiration:
+    retention: 7d
+    punctuation-interval: 1h
+
+filter:
+  any-match: {}
+
+keep:
+  fields:
+    - /id
+
+key-formatters: []
+
+logs:
+  paths:
+    hash: /databus/event/hash
+    status: /databus/event/status
+    timestamp: /databus/event/timestamp
+  hash:
+    include: []
+    exclude: []
+
+databus-metadata:
+  flow-name: kstream-compact
