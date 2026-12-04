@@ -7,8 +7,12 @@ import static org.mockito.ArgumentMatchers.any;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.hbo.compact.cdc.CdcMessageBridge;
 import com.hbo.compact.cdc.CdcMetricsReporter;
+import com.hbo.compact.cdc.CdcPaths;
+import com.hbo.compact.cdc.MessageHasher;
+import com.hbo.compact.json.Json;
+import com.hbo.compact.json.JsonPath;
+import com.hbo.compact.store.CdcState;
 import com.hbo.compact.cdc.ChangeEventType;
 import com.hbo.compact.keyformatter.KeyFormatterComposer;
 import com.hbo.compact.property.DatabusMetadataProperties;
@@ -23,7 +27,6 @@ import com.hbo.compact.service.Keep;
 import com.hbo.compact.service.databus.SetDatabusEventLineage;
 import java.io.Closeable;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
-import java.util.function.UnaryOperator;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.StreamsConfig;
 import org.apache.kafka.streams.TestInputTopic;
@@ -92,7 +94,7 @@ class CdcTopologyTest {
               """));
       harness.advance(Duration.ofMinutes(21));
 
-      assertThat(harness.cdcStore.get("1").at("/name").textValue()).isEqualTo("Bob");
+      assertThat(harness.stored("1").at("/name").textValue()).isEqualTo("Bob");
       var records = harness.output.readRecordsToList();
       assertThat(records).hasSize(1);
       assertThat(records.getFirst().value().at("/cdc/status").textValue())
@@ -119,7 +121,7 @@ class CdcTopologyTest {
       harness.advance(Duration.ofMinutes(21));
 
       assertThat(harness.output.isEmpty()).isTrue();
-      assertThat(harness.cdcStore.get("1").at("/name").textValue()).isEqualTo("Alice");
+      assertThat(harness.stored("1").at("/name").textValue()).isEqualTo("Alice");
     }
   }
 
@@ -143,7 +145,7 @@ class CdcTopologyTest {
       harness.advance(Duration.ofMinutes(21));
 
       assertThat(harness.output.isEmpty()).isTrue();
-      assertThat(harness.cdcStore.get("1").at("/name").textValue()).isEqualTo("Alice");
+      assertThat(harness.stored("1").at("/name").textValue()).isEqualTo("Alice");
     }
   }
 
@@ -167,7 +169,7 @@ class CdcTopologyTest {
       assertThat(records.getFirst().value().at("/cdc/status").textValue())
           .isEqualTo(ChangeEventType.DELETE.name());
       assertThat(records.get(1).value()).isNull();
-      assertThat(harness.cdcStore.get("1")).isNull();
+      assertThat(harness.stored("1")).isNull();
     }
   }
 
@@ -179,7 +181,7 @@ class CdcTopologyTest {
       harness.advance(Duration.ofMinutes(21));
 
       assertThat(harness.output.isEmpty()).isTrue();
-      assertThat(harness.cdcStore.get("missing")).isNull();
+      assertThat(harness.stored("missing")).isNull();
     }
   }
 
@@ -255,7 +257,7 @@ class CdcTopologyTest {
       assertThat(records.getFirst().value().at("/cdc/status").textValue())
           .isEqualTo(ChangeEventType.EXPIRE.name());
       assertThat(records.get(1).value()).isNull();
-      assertThat(harness.cdcStore.get("1")).isNull();
+      assertThat(harness.stored("1")).isNull();
     }
   }
 
@@ -329,8 +331,6 @@ class CdcTopologyTest {
   }
 
   private static TopologyHarness newHarness() {
-    initCdcMessageBridgePaths();
-
     var clock = Clock.fixed(BASE_INSTANT, ZoneOffset.UTC);
 
     var topicsProperties = new TopicsProperties();
@@ -367,8 +367,7 @@ class CdcTopologyTest {
     var databusMetadataProperties = new DatabusMetadataProperties();
 
     var setDatabusEventLineage = Mockito.mock(SetDatabusEventLineage.class);
-    Mockito.when(setDatabusEventLineage.getFunction())
-        .thenReturn((UnaryOperator<JsonNode>) (JsonNode node) -> node);
+    Mockito.when(setDatabusEventLineage.apply(any())).thenAnswer(i -> i.getArgument(0));
 
     var mockKeyFormatterComposer = Mockito.mock(KeyFormatterComposer.class);
     Mockito.when(mockKeyFormatterComposer.compose(any())).thenReturn(String::toLowerCase);
@@ -377,18 +376,21 @@ class CdcTopologyTest {
 
     var builder = new StreamsBuilder();
 
+    var paths =
+        new CdcPaths(JsonPath.of("/cdc/hash"), JsonPath.of("/cdc/status"), JsonPath.of("/@timestamp"));
     new CdcTopology(
             topicsProperties,
-            hash,
             processorProperties,
             keyFormattersProperties,
             databusMetadataProperties,
             setDatabusEventLineage,
             keep,
             filterValuesAnyMatch,
+            new MessageHasher(hash, paths),
             clock,
             mockKeyFormatterComposer,
-            cdcMetricsReporter)
+            cdcMetricsReporter,
+            paths)
         .process(builder);
 
     var driver = new TopologyTestDriver(builder.build(), testProperties(), BASE_INSTANT);
@@ -397,25 +399,9 @@ class CdcTopologyTest {
     var output =
         driver.createOutputTopic(
             OUTPUT_TOPIC, STRING_SERDE.deserializer(), JSON_NODE_SERDE.deserializer());
-    KeyValueStore<String, JsonNode> cdcStore = driver.getKeyValueStore(CDC_STORE);
+    KeyValueStore<String, CdcState> cdcStore = driver.getKeyValueStore(CDC_STORE);
 
     return new TopologyHarness(driver, input, output, cdcStore);
-  }
-
-  private static void initCdcMessageBridgePaths() {
-    setStaticField("TIMESTAMP_PATH", "/@timestamp");
-    setStaticField("STATUS_PATH", "/cdc/status");
-    setStaticField("HASH_PATH", "/cdc/hash");
-  }
-
-  private static void setStaticField(String fieldName, String value) {
-    try {
-      Field field = CdcMessageBridge.class.getDeclaredField(fieldName);
-      field.setAccessible(true);
-      field.set(null, value);
-    } catch (ReflectiveOperationException e) {
-      throw new IllegalStateException("Failed to initialize CdcMessageBridge." + fieldName, e);
-    }
   }
 
   private static Properties testProperties() {
@@ -433,8 +419,14 @@ class CdcTopologyTest {
       TopologyTestDriver driver,
       TestInputTopic<String, JsonNode> input,
       TestOutputTopic<String, JsonNode> output,
-      KeyValueStore<String, JsonNode> cdcStore)
+      KeyValueStore<String, CdcState> cdcStore)
       implements Closeable {
+
+    /** Dernier message connu pour la clé (payload du store CDC), ou null. */
+    private JsonNode stored(String key) {
+      CdcState state = cdcStore.get(key);
+      return state == null ? null : Json.fromBytes(state.payload());
+    }
 
     private void advance(Duration duration) {
       driver.advanceWallClockTime(duration);

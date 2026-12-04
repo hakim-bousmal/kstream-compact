@@ -8,7 +8,16 @@ Service Spring Boot / Kafka Streams qui transforme un flux de snapshots JSON en 
 input -> filtre -> Keep -> formatage clé -> DeduplicationProcessor -> hash -> CdcProcessor -> lineage -> output
 ```
 
-Explication détaillée, améliorations possibles et architecture cible : [docs/ANALYSE.md](docs/ANALYSE.md).
+- Fonctionnement détaillé, cas d'usage et architecture cible : [docs/ANALYSE.md](docs/ANALYSE.md)
+- Version améliorée comparée à l'origine (résultat, performance à 1 million de clés, lisibilité, déploiement) : [docs/COMPARAISON.md](docs/COMPARAISON.md)
+
+## Banc de performance
+
+```
+mvn test -Dsurefire.excludedGroups= -Dgroups=benchmark -Dbench.keys=1000000 -Dbench.label=mon-run
+```
+
+Simule deux batchs nocturnes sur un broker Kafka embarqué. Le résultat est écrit dans `target/benchmark/mon-run.md`.
 
 ## Build
 
