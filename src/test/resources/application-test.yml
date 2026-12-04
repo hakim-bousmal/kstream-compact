@@ -1,3 +1,25 @@
+spring:
+  application:
+    name: kstream-compact
+  kafka:
+    streams:
+      properties:
+        state.dir: ./src/test/resources/tmp/statedir
+
+management:
+  info:
+    env.enabled: true
+    os.enabled: true
+    java.enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: [ "health","metrics", "info", "prometheus" ]
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
 topics:
   input-topic: input-topic
   output-topic: output-topic
@@ -20,20 +42,76 @@ logs:
 
 processors:
   deduplication:
-    emit-interval: 20m
-    punctuation-interval: 5m
+    emitInterval: 20m
+    punctuationInterval: 5m
   expiration:
     retention: 15d
-    punctuation-interval: 1h
+    punctuationInterval: 1d
 
-key-formatters:
-  - function: toLowerCase
+filter:
+  anyMatch:
+    "[/inventory/asset/category]": "Server Chassis"
 
 keep:
   fields:
     - /@timestamp
-    - /message
     - /databus
-    - /hr
-    - /inventory/asset/name
+
+    # DDS
+    - /user/id
+    - /user/domain
+
+    # INVENTORY
+    - /inventory/application/alias
+    - /inventory/application/business/criticality
+    - /inventory/application/code
+    - /inventory/application/code_computed
+    - /inventory/application/computed2
+    - /inventory/application/operator/ou
+    - /inventory/application/operator_code
+    - /inventory/application/owner/uid
+    - /inventory/application/portfolio/operator
+    - /inventory/application/production/ou
+    - /inventory/asset/category
+    - /inventory/asset/department/value
+    - /inventory/asset/environment
+    - /inventory/asset/fqdn
     - /inventory/asset/ip
+    - /inventory/asset/name
+    - /inventory/asset/os
+    - /inventory/asset/owner/entity
+    - /inventory/asset/owner/name
+    - /inventory/asset/owner/reference
+    - /inventory/asset/portfolio/owner
+    - /inventory/asset/status
+
+    # HR
+    - /hr/ou/full_name
+    - /hr/ou/id
+    - /hr/user/building_name
+    - /hr/user/city
+    - /hr/user/continent
+    - /hr/user/business_line
+    - /hr/user/country
+    - /hr/user/secteam/email
+    - /hr/user/secteam/group
+    - /hr/user/direct_email
+    - /hr/user/entity
+    - /hr/user/first_name
+    - /hr/user/full_name
+    - /hr/user/group_email
+    - /hr/user/id
+    - /hr/user/job_title
+    - /hr/user/last_name
+    - /hr/user/legal_entity
+    - /hr/user/long_term_absence_indicator
+    - /hr/user/mail
+    - /hr/user/manager/full_name
+    - /hr/user/manager/id
+    - /hr/user/manager/mail
+    - /hr/user/job_family
+    - /hr/user/ou_id
+    - /hr/user/principal_ou
+    - /hr/user/second_ou
+    - /hr/user/assistant_id
+    - /hr/user/status_group_id

@@ -4,3 +4,4 @@ target/
 .vscode/
 *.log
 old-src-backup/
+.github/modernize/

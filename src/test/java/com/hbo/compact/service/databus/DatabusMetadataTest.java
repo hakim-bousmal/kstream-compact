@@ -20,7 +20,7 @@ class DatabusMetadataTest {
     var node = JsonNodeFactory.instance.objectNode();
     node.withObject("/databus/flow").put("name", initial);
 
-    JsonNode result = setFlowName(other).apply(node);
+    JsonNode result = setFlowName(node, other);
 
     assertThat(result.at("/databus/flow/name").asText()).isEqualTo(expected);
   }

@@ -1,49 +1,44 @@
 package com.hbo.compact.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hbo.compact.property.FilterProperties;
-import java.util.Collections;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 class FilterValuesAnyMatchTest {
 
-  @Mock private FilterProperties filterProperties;
+  private static FilterValuesAnyMatch filter(Map<String, String> anyMatch) {
+    var properties = new FilterProperties();
+    properties.setAnyMatch(anyMatch);
+    return new FilterValuesAnyMatch(properties);
+  }
 
-  @InjectMocks private FilterValuesAnyMatch filterValuesAnyMatch;
+  private static ObjectNode userNamed(String name) {
+    var node = JsonNodeFactory.instance.objectNode();
+    node.withObject("/user").put("name", name);
+    return node;
+  }
 
   @Test
   void isValid_WHEN_matches_THEN_return_false() {
-    when(filterProperties.getAnyMatch()).thenReturn(Map.of("/user/name", "SAM"));
-    var node = JsonNodeFactory.instance.objectNode();
-    node.withObject("/user").put("name", "SAM");
-
-    assertThat(filterValuesAnyMatch.isValid(null, node)).isFalse();
+    assertThat(filter(Map.of("/user/name", "SAM")).isValid(null, userNamed("SAM"))).isFalse();
   }
 
   @Test
   void isValid_WHEN_no_matches_THEN_return_true() {
-    when(filterProperties.getAnyMatch()).thenReturn(Map.of("/user/name", "SAM"));
-    var node = JsonNodeFactory.instance.objectNode();
-    node.withObject("/user").put("name", "Sam");
-
-    assertThat(filterValuesAnyMatch.isValid(null, node)).isTrue();
+    assertThat(filter(Map.of("/user/name", "SAM")).isValid(null, userNamed("Sam"))).isTrue();
   }
 
   @Test
   void isValid_WHEN_emptyMap_THEN_return_true() {
-    when(filterProperties.getAnyMatch()).thenReturn(Collections.emptyMap());
-    var node = JsonNodeFactory.instance.objectNode();
-    node.withObject("/user").put("name", "SAM");
+    assertThat(filter(Map.of()).isValid(null, userNamed("SAM"))).isTrue();
+  }
 
-    assertThat(filterValuesAnyMatch.isValid(null, node)).isTrue();
+  @Test
+  void isValid_WHEN_tombstone_THEN_return_true() {
+    assertThat(filter(Map.of("/user/name", "SAM")).isValid(null, null)).isTrue();
   }
 }

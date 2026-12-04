@@ -1,6 +1,6 @@
 package com.hbo.compact.topology;
 
-import static com.hbo.compact.cdc.CdcMessageBridge.STATUS_PATH;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hbo.compact.TestConfig;
 import com.hbo.compact.YamlPropertySourceFactory;
-import com.hbo.compact.cdc.CdcMessageBridge;
+import com.hbo.compact.cdc.MessageHasher;
 import com.hbo.compact.cdc.ChangeEventType;
 import com.hbo.compact.serde.AppSerdes;
 import com.hbo.compact.service.FilterValuesAnyMatch;
@@ -56,7 +56,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
       CdcTopology.class,
       Keep.class,
       FilterValuesAnyMatch.class,
-      CdcMessageBridge.class
+      MessageHasher.class
     })
 class CdcTopologyIT {
 
@@ -193,7 +193,7 @@ class CdcTopologyIT {
         results.stream()
             .map(kv -> kv.value)
             .filter(Objects::nonNull)
-            .map(v -> v.at(STATUS_PATH))
+            .map(v -> v.at("/cdc/status"))
             .map(JsonNode::asText)
             .filter(ChangeEventType.DELETE.name()::equals)
             .count();

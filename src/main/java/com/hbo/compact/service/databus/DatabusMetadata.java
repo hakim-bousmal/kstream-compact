@@ -1,85 +1,53 @@
 package com.hbo.compact.service.databus;
 
-import static java.util.function.Predicate.not;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.time.Clock;
+import com.hbo.compact.json.Json;
 import java.time.Instant;
-import java.util.Optional;
-import java.util.function.Function;
-import java.util.function.UnaryOperator;
-import lombok.NonNull;
-import lombok.experimental.UtilityClass;
+import java.time.format.DateTimeParseException;
 
-@UtilityClass
-public class DatabusMetadata {
+/**
+ * Métadonnées databus, écrites directement dans le message (pas de copie : le message n'est plus
+ * partagé à ce stade de la topologie).
+ */
+public final class DatabusMetadata {
+  private DatabusMetadata() {}
 
-  public static JsonNode set(
-      final @NonNull JsonNode input,
-      final @NonNull String applicationId,
-      final @NonNull Clock clock,
-      final @NonNull String localHostName) {
-    var buffer = (ObjectNode) input.deepCopy();
-    int previousStageIndex = buffer.at("/databus/event/lineage/last_stage").asInt();
-    int stageIndex = previousStageIndex + 1;
-    String stageValue = "stage" + stageIndex;
+  /** Ajoute l'étape de lignage suivante (stageN) sous /databus/event/lineage. */
+  public static JsonNode addLineageStage(
+      JsonNode input, String applicationId, Instant now, String localHostName) {
+    ObjectNode lineage = ((ObjectNode) input).withObject("/databus/event/lineage");
+    int previousStage = lineage.path("last_stage").asInt();
+    int stage = previousStage + 1;
+    String previousTimestamp = lineage.path("stage" + previousStage).path("timestamp").asText();
 
-    Instant instant = clock.instant();
-
-    String previousTimestamp =
-        buffer.at("/databus/event/lineage/stage" + previousStageIndex + "/timestamp").asText();
-
-    long processDurationInMs = getTimeInMsBetween(previousTimestamp, instant);
-
-    String pipelineId = applicationId.isBlank() ? "Kafka Stream" : applicationId;
-
-    buffer
-        .withObject("/databus/event/lineage")
-        .put("last_stage", stageIndex)
-        .withObject("/" + stageValue)
-        .put("timestamp", instant.toString())
-        .put("host", localHostName)
-        .put("pipeline_id", pipelineId)
-        .put("processing_duration_ms", processDurationInMs)
-        .put("event_size", countChars(buffer.toString()));
-
-    return buffer;
+    lineage.put("last_stage", stage);
+    ObjectNode stageNode =
+        lineage
+            .withObject("/stage" + stage)
+            .put("timestamp", now.toString())
+            .put("host", localHostName)
+            .put("pipeline_id", applicationId.isBlank() ? "Kafka Stream" : applicationId)
+            .put("processing_duration_ms", millisSince(previousTimestamp, now));
+    // taille du message avant l'ajout de event_size, comme la version d'origine
+    stageNode.put("event_size", Json.serializedSize(input));
+    return input;
   }
 
-  public static UnaryOperator<JsonNode> setFlowName(String flowName) {
-    return node -> {
-      if (node == null) return null;
-      JsonNode copy = node.deepCopy();
-      Optional.of(copy)
-          .map(c -> c.at("/databus/flow/name"))
-          .map(JsonNode::textValue)
-          .map(ignored -> flowName)
-          .map(fn -> copy.withObject("/databus/flow").put("name", fn));
-      return copy;
-    };
+  /** Remplace /databus/flow/name par flowName, seulement si ce champ texte existe déjà. */
+  public static JsonNode setFlowName(JsonNode node, String flowName) {
+    if (node != null && node.at("/databus/flow/name").isTextual()) {
+      ((ObjectNode) node.at("/databus/flow")).put("name", flowName);
+    }
+    return node;
   }
 
-  private static Long getTimeInMsBetween(String start, Instant end) {
-    return Optional.of(start)
-        .filter(not(String::isBlank))
-        .map(mapOnError(Instant::parse, null))
-        .map(mapOnError(Instant::toEpochMilli, null))
-        .map(previous -> end.toEpochMilli() - previous)
-        .orElse(0L);
-  }
-
-  private static int countChars(String value) {
-    return value.getBytes().length;
-  }
-
-  private static <T, R> Function<T, R> mapOnError(Function<T, R> function, R defaultValue) {
-    return t -> {
-      try {
-        return function.apply(t);
-      } catch (RuntimeException e) {
-        return defaultValue;
-      }
-    };
+  private static long millisSince(String start, Instant end) {
+    if (start.isBlank()) return 0L;
+    try {
+      return end.toEpochMilli() - Instant.parse(start).toEpochMilli();
+    } catch (DateTimeParseException | ArithmeticException e) {
+      return 0L;
+    }
   }
 }
